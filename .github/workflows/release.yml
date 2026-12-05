@@ -1,0 +1,77 @@
+name: Publish Windows release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  actions: read
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Publish the verified Windows CI package
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          tag=$GITHUB_REF_NAME
+          if [[ ! $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Invalid release tag: $tag (expected vX.Y.Z)" >&2
+            exit 1
+          fi
+
+          commit=$(git rev-parse 'HEAD^{commit}')
+          zip="acex1-${tag#v}-windows-x64.zip"
+          checksum="$zip.sha256"
+          runs=$(gh api --method GET --paginate "repos/$GH_REPO/actions/workflows/windows.yml/runs" \
+            -f event=push -f status=success -f head_sha="$commit" -f per_page=100 \
+            --jq '.workflow_runs[].id')
+          if [[ -z $runs ]]; then
+            echo "No successful Windows x64 branch CI run for commit $commit." >&2
+            exit 1
+          fi
+
+          package=
+          while IFS= read -r run; do
+            destination="$RUNNER_TEMP/acex1-release/$run"
+            if gh run download "$run" --name acex1-windows-x64 --dir "$destination" &&
+               [[ -f "$destination/$zip" && -f "$destination/$checksum" ]]; then
+              package=$destination
+              echo "Using Windows x64 CI run $run for $commit."
+              break
+            fi
+          done <<< "$runs"
+          if [[ -z $package ]]; then
+            echo "No available CI artifact for $commit contains $zip and $checksum. Check the tag version and artifact retention." >&2
+            exit 1
+          fi
+
+          (
+            cd "$package"
+            mapfile -t checksums < "$checksum"
+            if (( ${#checksums[@]} != 1 )); then
+              echo "Expected one SHA-256 entry in $checksum." >&2
+              exit 1
+            fi
+            read -r digest filename <<< "${checksums[0]%$'\r'}"
+            if [[ $filename != "$zip" || ! $digest =~ ^[[:xdigit:]]{64}$ ]]; then
+              echo "The SHA-256 file must contain the digest for $zip." >&2
+              exit 1
+            fi
+            printf '%s  %s\n' "$digest" "$zip" | sha256sum --check --strict -
+          )
+
+          notes=".github/release-notes/$tag.md"
+          if [[ ! -f $notes ]]; then
+            notes='.github/release-notes/default.md'
+          fi
+          gh release create "$tag" "$package/$zip" "$package/$checksum" --verify-tag \
+            --title "acex1 $tag" --notes-file "$notes"

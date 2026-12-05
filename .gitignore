@@ -1,0 +1,14 @@
+/build/
+/out/
+/roms/
+/media/
+/CMakeUserPresets.json
+/.vs/
+*.[rR][oO][mM]
+*.[xX]1
+*.[bB][iI][nN]
+*.[dD]88
+*.2[dD]
+*.2[hH][dD]
+*.[tT][aA][pP]
+*.[wW][aA][vV]

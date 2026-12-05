@@ -1,0 +1,39 @@
+name: Windows x64
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Prepare SDL3
+        shell: pwsh
+        run: |
+          $sdl = & ./.github/scripts/Get-Sdl.ps1 -Destination (Join-Path $env:RUNNER_TEMP 'acex1-sdl')
+          "ACEX1_SDL_DIR=$sdl" >> $env:GITHUB_ENV
+      - name: Configure
+        run: cmake --preset windows-x64-sdl "-DSDL3_DIR=$env:ACEX1_SDL_DIR"
+      - name: Build Release
+        run: cmake --build --preset windows-x64-sdl --config Release -- /m:1 /nr:false
+      - name: Test Release
+        run: ctest --preset windows-x64-sdl -C Release --output-on-failure
+      - name: Package and checksum
+        run: cpack --config build/windows-x64-sdl/CPackConfig.cmake -C Release -B out -D CPACK_PACKAGE_CHECKSUM=SHA256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: acex1-windows-x64
+          path: |
+            out/acex1-*-windows-x64.zip
+            out/acex1-*-windows-x64.zip.sha256
+          if-no-files-found: error

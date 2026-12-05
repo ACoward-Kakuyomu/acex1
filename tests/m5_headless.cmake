@@ -1,0 +1,27 @@
+file(MAKE_DIRECTORY "${fixtureDir}")
+set(ipl "${fixtureDir}/turbo.rom")
+set(font "${fixtureDir}/ank16.rom")
+set(frame "${fixtureDir}/turbo.ppm")
+# OUT (1FD1h),1; JP 4001h. The next instruction is in the upper half of IPL.
+string(ASCII 1 209 31 62 1 237 121 195 1 64 program)
+string(REPEAT "v" 16375 first)
+string(REPEAT "v" 16383 second)
+file(WRITE "${ipl}" "${program}${first}${second}")
+string(REPEAT "v" 4096 tallFont)
+file(WRITE "${font}" "${tallFont}")
+execute_process(COMMAND "${headless}" "${ipl}" 100 --turbo --font16 "${font}" --frame "${frame}" --trace
+    RESULT_VARIABLE result OUTPUT_VARIABLE output ERROR_VARIABLE error)
+if(NOT result STREQUAL "0" OR NOT error STREQUAL "" OR NOT output MATCHES "fetch 4001 76" OR
+    NOT output MATCHES "ticks=100 halted=yes")
+    message(FATAL_ERROR "32 KiB turbo IPL failed (${result}): ${output}${error}")
+endif()
+file(READ "${frame}" header LIMIT 15)
+file(SIZE "${frame}" size)
+if(NOT header STREQUAL "P6\n640 400\n255\n" OR NOT size EQUAL 768015)
+    message(FATAL_ERROR "Unexpected 400-line PPM")
+endif()
+execute_process(COMMAND "${headless}" "${ipl}" 100 --x1 --trace
+    RESULT_VARIABLE result OUTPUT_VARIABLE output)
+if(NOT result STREQUAL "0" OR NOT output MATCHES "fetch 4001 ff")
+    message(FATAL_ERROR "Explicit X1 mode did not limit the mapped range of a 32 KiB IPL: ${output}")
+endif()
